@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>minimal stopwatch</title>
+  <meta name="description" content="A minimalist 3D wooden desk stopwatch in an all-white studio with click-to-zoom, lap records, and theme customization." />
+  <link rel="canonical" href="https://your-username.github.io/minimal-stopwatch/" />
+  <meta property="og:title" content="minimal stopwatch" />
+  <meta property="og:description" content="A minimalist 3D wooden desk stopwatch web app." />
+  <meta property="og:type" content="website" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #f4f4f2;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #1f2421;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+    #canvas-container canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      outline: none;
+    }
+    .font-mono-num { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+    .font-pixel { font-family: 'Silkscreen', monospace; font-variant-numeric: tabular-nums; }
+    .glass-light {
+      background: rgba(255, 255, 255, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(30, 30, 28, 0.08);
+    }
+    .fade-transition {
+      transition: opacity 0.4s cubic-bezier(0.22, 1, 0.36, 1), transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="room-hud" class="fixed top-4 left-4 right-4 z-20 flex items-center justify-between gap-3 pointer-events-none fade-transition">
+    <div class="glass-light pointer-events-auto rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-sm">
+      <div class="w-2.5 h-2.5 rounded-full bg-amber-600"></div>
+      <div>
+        <p class="text-[10px] font-normal tracking-wide text-stone-400 leading-none mb-1">HWAN COMPANY</p>
+        <h1 class="text-sm font-semibold tracking-tight text-stone-800 leading-tight">minimal stopwatch</h1>
+        <p class="text-[11px] text-stone-500">Click the wooden stopwatch on the desk</p>
+      </div>
+    </div>
+    <button id="btn-zoom-stopwatch" class="pointer-events-auto rounded-xl px-4 py-2 text-xs font-semibold bg-stone-800 text-white hover:bg-stone-700 transition shadow-sm cursor-pointer">
+      Open Stopwatch
+    </button>
+  </div>
+
+  <div id="room-hint" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none fade-transition">
+    <div class="glass-light rounded-full px-4 py-1.5 text-[11px] text-stone-600 shadow-sm">
+      Move mouse: look around · Click stopwatch: zoom
+    </div>
+  </div>
+
+  <div id="stopwatch-overlay" class="fixed inset-0 z-30 flex flex-col items-center justify-center p-4 sm:p-8 opacity-0 pointer-events-none fade-transition bg-[#f6f5f2]/95 backdrop-blur-md">
+    <div class="fixed top-4 left-4 right-4 flex items-center justify-between gap-3">
+      <button id="btn-back-room" class="glass-light rounded-xl px-4 py-2.5 text-xs sm:text-sm font-medium text-stone-700 hover:bg-white transition flex items-center gap-2 cursor-pointer">
+        <span>← Back to room</span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-stone-200 text-stone-600">ESC</span>
+      </button>
+      <div class="flex items-center gap-2">
+        <button id="btn-sound-toggle" class="glass-light rounded-xl px-3.5 py-2.5 text-xs font-medium text-stone-700 hover:bg-white transition cursor-pointer">
+          Sound: ON
+        </button>
+        <button id="btn-settings-toggle" class="glass-light rounded-xl px-3.5 py-2.5 text-xs font-medium text-stone-700 hover:bg-white transition cursor-pointer">
+          Customize
+        </button>
+      </div>
+    </div>
+
+    <div class="flex flex-col items-center justify-center w-full max-w-4xl">
+      <div id="sw-status-pill" class="mb-4 px-3.5 py-1 rounded-full text-[11px] font-semibold tracking-widest uppercase border border-stone-300 bg-white text-stone-600">
+        READY
+      </div>
+      <div id="sw-display" class="font-mono-num text-center font-extrabold tracking-tight leading-none select-none text-[clamp(3.2rem,14vw,9.5rem)] transition-colors duration-300 text-stone-800">
+        <span id="sw-main">00:00:00</span><span id="sw-ms" class="text-[0.42em] opacity-60 ml-1">.00</span>
+      </div>
+
+      <div class="mt-8 sm:mt-10 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
+        <button id="btn-start-pause" class="rounded-2xl px-8 py-4 text-sm sm:text-base font-bold bg-stone-800 text-white hover:bg-stone-700 active:scale-95 transition shadow-md min-w-[140px] cursor-pointer">
+          Start (Space)
+        </button>
+        <button id="btn-lap" class="glass-light rounded-2xl px-6 py-4 text-sm sm:text-base font-semibold text-stone-700 hover:bg-white active:scale-95 transition cursor-pointer">
+          Lap (L)
+        </button>
+        <button id="btn-reset" class="glass-light rounded-2xl px-6 py-4 text-sm sm:text-base font-semibold text-rose-600 hover:bg-rose-50 active:scale-95 transition cursor-pointer">
+          Reset (R)
+        </button>
+      </div>
+
+      <div id="lap-container" class="mt-8 w-full max-w-md max-h-40 overflow-y-auto glass-light rounded-2xl p-3 hidden">
+        <div class="flex items-center justify-between text-[11px] text-stone-500 px-2 pb-2 border-b border-stone-200">
+          <span>Laps</span>
+          <span id="lap-count">0</span>
+        </div>
+        <div id="lap-list" class="divide-y divide-stone-100 text-sm font-mono-num"></div>
+      </div>
+    </div>
+
+    <div id="settings-panel" class="fixed top-20 right-4 w-72 glass-light rounded-2xl p-4 shadow-xl hidden">
+      <h3 class="text-xs font-bold uppercase tracking-wider text-stone-600 mb-3">Theme & Font</h3>
+      <div class="mb-4">
+        <p class="text-[11px] text-stone-500 mb-2">Accent Color</p>
+        <div id="theme-swatches" class="flex items-center gap-2.5"></div>
+      </div>
+      <div>
+        <p class="text-[11px] text-stone-500 mb-2">Clock Font</p>
+        <div class="grid grid-cols-3 gap-2">
+          <button data-font="mono" class="font-btn rounded-lg py-1.5 text-[11px] font-medium bg-stone-800 text-white cursor-pointer">Mono</button>
+          <button data-font="pixel" class="font-btn rounded-lg py-1.5 text-[11px] font-medium bg-stone-100 text-stone-600 cursor-pointer">Pixel</button>
+          <button data-font="sans" class="font-btn rounded-lg py-1.5 text-[11px] font-medium bg-stone-100 text-stone-600 cursor-pointer">Minimal</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const THEMES = {
+      walnut:  { name: 'Green LED', hex: '#10b981', screenBg: '#090b0a', screenText: '#22c55e' },
+      oak:     { name: 'Oak', hex: '#854d0e', screenBg: '#0b0a08', screenText: '#f59e0b' },
+      forest:  { name: 'Forest', hex: '#166534', screenBg: '#070a08', screenText: '#4ade80' },
+      slate:   { name: 'Slate', hex: '#334155', screenBg: '#090a0d', screenText: '#e2e8f0' },
+      amber:   { name: 'Amber', hex: '#b45309', screenBg: '#0c0a09', screenText: '#fbbf24' },
+    };
+
+    const state = {
+      isZoomed: false,
+      zoomProgress: 0,
+      running: false,
+      startTime: 0,
+      elapsedBeforeStart: 0,
+      laps: [],
+      theme: 'walnut',
+      font: 'mono',
+      sound: true,
+      mouseX: 0,
+      mouseY: 0,
+      last3DUpdate: 0,
+    };
+
+    function formatTimeParts(ms) {
+      const totalSec = Math.floor(ms / 1000);
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      const cs = Math.floor((ms % 1000) / 10);
+      return {
+        main: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`,
+        ms: String(cs).padStart(2, '0'),
+      };
+    }
+
+    function getCurrentElapsed() {
+      return state.running
+        ? state.elapsedBeforeStart + (performance.now() - state.startTime)
+        : state.elapsedBeforeStart;
+    }
+
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    let audioCtx = null;
+    function playBeep(freq = 660, duration = 0.06) {
+      if (!state.sound) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    function createWoodTexture(baseHex, grainHex, repeatX = 1) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = grainHex;
+      for (let i = 0; i < 90; i++) {
+        const y = (i / 90) * 512;
+        ctx.globalAlpha = 0.08 + Math.random() * 0.14;
+        ctx.lineWidth = 1 + Math.random() * 3;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(170, y + (Math.random() - 0.5) * 14, 340, y + (Math.random() - 0.5) * 14, 512, y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, 1);
+      return tex;
+    }
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#f4f4f2');
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+    const camBasePos = new THREE.Vector3(2.55, 2.55, 4.15);
+    const camBaseTarget = new THREE.Vector3(0.0, 0.78, 0.0);
+    camera.position.copy(camBasePos);
+    camera.lookAt(camBaseTarget);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xe7e5e4, 0.95);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfffaf0, 0.85);
+    keyLight.position.set(4.5, 7.5, 5.0);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 20;
+    const d = 5;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf7f7f5, roughness: 0.92, metalness: 0.0 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), whiteMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(24, 14), whiteMat);
+    backWall.position.set(0, 7, -4.5);
+    backWall.receiveShadow = true;
+    scene.add(backWall);
+
+    const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(24, 14), whiteMat);
+    leftWall.rotation.y = Math.PI / 2;
+    leftWall.position.set(-5.5, 7, 0);
+    leftWall.receiveShadow = true;
+    scene.add(leftWall);
+
+    const deskGroup = new THREE.Group();
+    deskGroup.scale.setScalar(0.76);
+    scene.add(deskGroup);
+
+    const matDeskWood = new THREE.MeshStandardMaterial({
+      map: createWoodTexture('#c89f72', '#9c7348', 2),
+      roughness: 0.58,
+      metalness: 0.02,
+    });
+
+    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.09, 1.3), matDeskWood);
+    deskTop.position.set(0, 0.905, 0);
+    deskTop.castShadow = true;
+    deskTop.receiveShadow = true;
+    deskGroup.add(deskTop);
+
+    const legGeo = new THREE.BoxGeometry(0.085, 0.86, 0.085);
+    const legPositions = [
+      [-1.16, 0.43, -0.52],
+      [ 1.16, 0.43, -0.52],
+      [-1.16, 0.43,  0.52],
+      [ 1.16, 0.43,  0.52],
+    ];
+    legPositions.forEach(([x, y, z]) => {
+      const leg = new THREE.Mesh(legGeo, matDeskWood);
+      leg.position.set(x, y, z);
+      leg.castShadow = true;
+      leg.receiveShadow = true;
+      deskGroup.add(leg);
+    });
+
+    const swGroup = new THREE.Group();
+    swGroup.position.set(0, 0.95, 0.04);
+    swGroup.scale.setScalar(0.84);
+    deskGroup.add(swGroup);
+
+    const matClockWood = new THREE.MeshStandardMaterial({
+      map: createWoodTexture('#d8b384', '#b08452', 1),
+      roughness: 0.46,
+      metalness: 0.03,
+    });
+
+    function createRoundedRectShape(w, h, r) {
+      const s = new THREE.Shape();
+      const x = -w / 2, y = -h / 2;
+      s.moveTo(x + r, y);
+      s.lineTo(x + w - r, y);
+      s.quadraticCurveTo(x + w, y, x + w, y + r);
+      s.lineTo(x + w, y + h - r);
+      s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      s.lineTo(x + r, y + h);
+      s.quadraticCurveTo(x, y + h, x, y + h - r);
+      s.lineTo(x, y + r);
+      s.quadraticCurveTo(x, y, x + r, y);
+      return s;
+    }
+
+    const bodyGeo = new THREE.ExtrudeGeometry(
+      createRoundedRectShape(0.96, 0.44, 0.045),
+      { depth: 0.24, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 4 }
+    );
+    bodyGeo.center();
+    const swBody = new THREE.Mesh(bodyGeo, matClockWood);
+    swBody.position.set(0, 0.23, 0);
+    swBody.castShadow = true;
+    swBody.receiveShadow = true;
+    swGroup.add(swBody);
+
+    const swCanvas = document.createElement('canvas');
+    swCanvas.width = 1024;
+    swCanvas.height = 512;
+    const swCtx = swCanvas.getContext('2d');
+    const swTex = new THREE.CanvasTexture(swCanvas);
+    swTex.minFilter = THREE.LinearFilter;
+    swTex.magFilter = THREE.LinearFilter;
+    swTex.anisotropy = maxAniso;
+
+    const screenShape = createRoundedRectShape(0.89, 0.37, 0.025);
+    const screenGeo = new THREE.ShapeGeometry(screenShape);
+    const uvAttr = screenGeo.attributes.uv;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setXY(i, (uvAttr.getX(i) + 0.445) / 0.89, (uvAttr.getY(i) + 0.185) / 0.37);
+    }
+    const swScreen = new THREE.Mesh(
+      screenGeo,
+      new THREE.MeshBasicMaterial({ map: swTex })
+    );
+    swScreen.position.set(0, 0.23, 0.133);
+    swGroup.add(swScreen);
+
+    const glassOverlay = new THREE.Mesh(
+      screenGeo,
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.11,
+        roughness: 0.06,
+        metalness: 0.2,
+        depthWrite: false,
+      })
+    );
+    glassOverlay.position.set(0, 0.23, 0.136);
+    swGroup.add(glassOverlay);
+
+    const swHitbox = new THREE.Mesh(
+      new THREE.BoxGeometry(1.06, 0.56, 0.40),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    swHitbox.position.y = 0.23;
+    swGroup.add(swHitbox);
+
+    function update3DScreenTexture(elapsed) {
+      const parts = formatTimeParts(elapsed);
+      const t = THEMES[state.theme] || THEMES.walnut;
+      swCtx.fillStyle = t.screenBg;
+      swCtx.fillRect(0, 0, 1024, 512);
+
+      swCtx.save();
+      swCtx.fillStyle = t.screenText;
+      swCtx.shadowColor = t.screenText;
+      swCtx.shadowBlur = 22;
+      swCtx.font = state.font === 'pixel'
+        ? 'bold 138px "Silkscreen", monospace'
+        : '700 176px "JetBrains Mono", monospace';
+      swCtx.textAlign = 'center';
+      swCtx.textBaseline = 'middle';
+      swCtx.fillText(parts.main, 512, 256);
+      swCtx.restore();
+
+      swTex.needsUpdate = true;
+    }
+
+    const roomHud = document.getElementById('room-hud');
+    const roomHint = document.getElementById('room-hint');
+    const swOverlay = document.getElementById('stopwatch-overlay');
+    const swMain = document.getElementById('sw-main');
+    const swMs = document.getElementById('sw-ms');
+    const swDisplay = document.getElementById('sw-display');
+    const swStatusPill = document.getElementById('sw-status-pill');
+    const btnStartPause = document.getElementById('btn-start-pause');
+    const btnLap = document.getElementById('btn-lap');
+    const btnReset = document.getElementById('btn-reset');
+    const btnBackRoom = document.getElementById('btn-back-room');
+    const btnZoomStopwatch = document.getElementById('btn-zoom-stopwatch');
+    const btnSoundToggle = document.getElementById('btn-sound-toggle');
+    const btnSettingsToggle = document.getElementById('btn-settings-toggle');
+    const settingsPanel = document.getElementById('settings-panel');
+    const themeSwatches = document.getElementById('theme-swatches');
+    const lapContainer = document.getElementById('lap-container');
+    const lapList = document.getElementById('lap-list');
+    const lapCount = document.getElementById('lap-count');
+
+    function setZoom(zoomed) {
+      state.isZoomed = zoomed;
+      if (zoomed) {
+        roomHud.style.opacity = '0';
+        roomHud.style.pointerEvents = 'none';
+        roomHint.style.opacity = '0';
+        swOverlay.style.opacity = '1';
+        swOverlay.style.pointerEvents = 'auto';
+      } else {
+        roomHud.style.opacity = '1';
+        roomHud.style.pointerEvents = 'auto';
+        roomHint.style.opacity = '1';
+        swOverlay.style.opacity = '0';
+        swOverlay.style.pointerEvents = 'none';
+        settingsPanel.classList.add('hidden');
+      }
+      playBeep(zoomed ? 580 : 420, 0.05);
+    }
+
+    function updateOverlayUI() {
+      const elapsed = getCurrentElapsed();
+      const parts = formatTimeParts(elapsed);
+      swMain.textContent = parts.main;
+      swMs.textContent = '.' + parts.ms;
+      swStatusPill.textContent = state.running ? 'RUNNING' : (elapsed > 0 ? 'PAUSED' : 'READY');
+      btnStartPause.textContent = state.running ? 'Pause (Space)' : 'Start (Space)';
+    }
+
+    function toggleStartPause() {
+      if (state.running) {
+        state.elapsedBeforeStart += performance.now() - state.startTime;
+        state.running = false;
+        playBeep(440, 0.07);
+      } else {
+        state.startTime = performance.now();
+        state.running = true;
+        playBeep(760, 0.07);
+        if (state.isZoomed) setZoom(false);
+      }
+      updateOverlayUI();
+    }
+
+    function recordLap() {
+      const elapsed = getCurrentElapsed();
+      if (elapsed <= 0) return;
+      state.laps.unshift(formatTimeParts(elapsed));
+      lapContainer.classList.remove('hidden');
+      lapCount.textContent = `${state.laps.length}`;
+      lapList.innerHTML = state.laps.map((l, idx) => `
+        <div class="flex items-center justify-between py-2 px-2">
+          <span class="text-stone-400 text-xs">#${state.laps.length - idx}</span>
+          <span class="text-stone-700 font-semibold">${l.main}<span class="text-xs opacity-60">.${l.ms}</span></span>
+        </div>
+      `).join('');
+      playBeep(880, 0.04);
+    }
+
+    function resetStopwatch() {
+      state.running = false;
+      state.elapsedBeforeStart = 0;
+      state.laps = [];
+      lapContainer.classList.add('hidden');
+      lapList.innerHTML = '';
+      updateOverlayUI();
+      update3DScreenTexture(0);
+      playBeep(330, 0.08);
+    }
+
+    Object.entries(THEMES).forEach(([key, t]) => {
+      const btn = document.createElement('button');
+      btn.className = 'w-7 h-7 rounded-full border-2 transition cursor-pointer';
+      btn.style.backgroundColor = t.hex;
+      btn.style.borderColor = key === state.theme ? '#1c1917' : 'transparent';
+      btn.title = t.name;
+      btn.addEventListener('click', () => {
+        state.theme = key;
+        Array.from(themeSwatches.children).forEach(el => el.style.borderColor = 'transparent');
+        btn.style.borderColor = '#1c1917';
+        update3DScreenTexture(getCurrentElapsed());
+      });
+      themeSwatches.appendChild(btn);
+    });
+
+    document.querySelectorAll('.font-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.font = btn.dataset.font;
+        swDisplay.classList.remove('font-mono-num', 'font-pixel');
+        if (state.font === 'mono') swDisplay.classList.add('font-mono-num');
+        if (state.font === 'pixel') swDisplay.classList.add('font-pixel');
+        document.querySelectorAll('.font-btn').forEach(b => {
+          b.className = 'font-btn rounded-lg py-1.5 text-[11px] font-medium bg-stone-100 text-stone-600 cursor-pointer';
+        });
+        btn.className = 'font-btn rounded-lg py-1.5 text-[11px] font-medium bg-stone-800 text-white cursor-pointer';
+        update3DScreenTexture(getCurrentElapsed());
+      });
+    });
+
+    btnZoomStopwatch.addEventListener('click', () => setZoom(true));
+    btnBackRoom.addEventListener('click', () => setZoom(false));
+    btnStartPause.addEventListener('click', toggleStartPause);
+    btnLap.addEventListener('click', recordLap);
+    btnReset.addEventListener('click', resetStopwatch);
+    btnSoundToggle.addEventListener('click', () => {
+      state.sound = !state.sound;
+      btnSoundToggle.textContent = `Sound: ${state.sound ? 'ON' : 'OFF'}`;
+    });
+    btnSettingsToggle.addEventListener('click', () => {
+      settingsPanel.classList.toggle('hidden');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') { e.preventDefault(); toggleStartPause(); }
+      if (e.code === 'KeyL' && state.isZoomed) recordLap();
+      if (e.code === 'KeyR' && state.isZoomed) resetStopwatch();
+      if (e.code === 'Escape' && state.isZoomed) setZoom(false);
+    });
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    window.addEventListener('mousemove', (e) => {
+      state.mouseX = (e.clientX / window.innerWidth) * 2 - 1;
+      state.mouseY = -((e.clientY / window.innerHeight) * 2 - 1);
+      pointer.set(state.mouseX, state.mouseY);
+      if (!state.isZoomed) {
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObject(swHitbox, false);
+        renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : 'default';
+      }
+    });
+
+    renderer.domElement.addEventListener('click', (e) => {
+      if (state.isZoomed) return;
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -((e.clientY / window.innerHeight) * 2 - 1);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObject(swHitbox, false);
+      if (hits.length > 0) setZoom(true);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const swWorldPos = new THREE.Vector3();
+    const zoomCamPos = new THREE.Vector3();
+    const currentLook = new THREE.Vector3();
+
+    update3DScreenTexture(0);
+    updateOverlayUI();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+
+      const targetZoom = state.isZoomed ? 1 : 0;
+      state.zoomProgress += (targetZoom - state.zoomProgress) * 0.085;
+      const eZoom = easeInOutCubic(Math.max(0, Math.min(1, state.zoomProgress)));
+
+      swGroup.getWorldPosition(swWorldPos);
+      zoomCamPos.set(swWorldPos.x, swWorldPos.y + 0.20, swWorldPos.z + 0.92);
+
+      const parallaxX = state.mouseX * 0.45 * (1 - eZoom);
+      const parallaxY = state.mouseY * 0.22 * (1 - eZoom);
+      const baseCam = new THREE.Vector3(camBasePos.x + parallaxX, camBasePos.y + parallaxY, camBasePos.z);
+
+      camera.position.lerpVectors(baseCam, zoomCamPos, eZoom);
+      currentLook.lerpVectors(camBaseTarget, new THREE.Vector3(swWorldPos.x, swWorldPos.y + 0.19, swWorldPos.z), eZoom);
+      camera.lookAt(currentLook);
+
+      const elapsed = getCurrentElapsed();
+      if (state.isZoomed) {
+        updateOverlayUI();
+      }
+      if (now - state.last3DUpdate > 50 || state.running) {
+        update3DScreenTexture(elapsed);
+        state.last3DUpdate = now;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('load', () => {
+      requestAnimationFrame(animate);
+    });
+  </script>
+</body>
+</html>
